@@ -10,7 +10,7 @@ import (
 	"github.com/pkg/errors"
 	"github.com/yikakia/cachalot"
 	"github.com/yikakia/cachalot/core/cache"
-	"github.com/yikakia/cachalot/core/codec"
+	"github.com/yikakia/cachalot/core/compress"
 	"go.uber.org/multierr"
 )
 
@@ -81,22 +81,20 @@ type GetPackageRequest struct {
 }
 
 var pkgCache = sync.OnceValue(func() cache.Cache[[]byte] {
-	b, err := cachalot.NewBuilder[[]byte]("pkg", store())
+	c, err := cachalot.NewBuilder[[]byte]("pkg", store()).
+		WithCacheMissLoader(pkgLoader).
+		WithLogicExpireLoader(pkgLoader).
+		WithLogicExpireBytesAdapter(true).
+		WithCompression(compress.GzipCompression{}).
+		Build()
 	if err != nil {
 		panic(err)
 	}
 
-	b.WithCacheMissLoader(pkgLoader).WithLogicExpireLoader(pkgLoader).WithLogicExpireBytesAdapter(true).WithCompression(codec.GzipCompressionCodec{})
-
-	build, err := b.Build()
-	if err != nil {
-		panic(err)
-	}
-
-	return build
+	return c
 })
 
-func pkgLoader(ctx context.Context, pkgName string) ([]byte, error) {
+func pkgLoader(ctx context.Context, pkgName string, _ ...cache.CallOption) ([]byte, error) {
 	if !strings.HasPrefix(pkgName, "getPkg") {
 		return nil, fmt.Errorf("package name must start with getPkg")
 	}

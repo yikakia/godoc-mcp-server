@@ -11,7 +11,7 @@ import (
 	"github.com/pkg/errors"
 	"github.com/yikakia/cachalot"
 	"github.com/yikakia/cachalot/core/cache"
-	"github.com/yikakia/cachalot/core/codec"
+	"github.com/yikakia/cachalot/core/compress"
 	"go.uber.org/multierr"
 	"golang.org/x/net/html"
 )
@@ -30,22 +30,20 @@ type SearchPackageInfo struct {
 }
 
 var searchCache = sync.OnceValue(func() cache.Cache[[]byte] {
-	b, err := cachalot.NewBuilder[[]byte]("search", store())
+	c, err := cachalot.NewBuilder[[]byte]("search", store()).
+		WithCacheMissLoader(searchLoader).
+		WithLogicExpireLoader(searchLoader).
+		WithLogicExpireBytesAdapter(true).
+		WithCompression(compress.GzipCompression{}).
+		Build()
 	if err != nil {
 		panic(err)
 	}
 
-	b.WithCacheMissLoader(searchLoader).WithLogicExpireLoader(searchLoader).WithLogicExpireBytesAdapter(true).WithCompression(codec.GzipCompressionCodec{})
-
-	build, err := b.Build()
-	if err != nil {
-		panic(err)
-	}
-
-	return build
+	return c
 })
 
-func searchLoader(ctx context.Context, q string) ([]byte, error) {
+func searchLoader(ctx context.Context, q string, _ ...cache.CallOption) ([]byte, error) {
 	if !strings.HasPrefix(q, "search") {
 		return nil, fmt.Errorf("search query must start with 'search'")
 	}
